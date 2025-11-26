@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Advanced Weather App</title>
+  <style>
+    :root{--bg1:#74ebd5;--bg2:#ACB6E5;--card:rgba(255,255,255,0.85);--accent:#4a4ee8;--text:#1b1b1f}
+    body{margin:0;font-family:Inter,system-ui,Segoe UI,Arial, sans-serif;background:linear-gradient(135deg,var(--bg1),var(--bg2));min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;transition:background 0.3s,color 0.3s}
+    body.dark{--bg1:#1e1e1e;--bg2:#283044;--card:rgba(20,20,30,0.6);--accent:#7aa2ff;--text:#eef2ff}
+    .app{width:380px;background:var(--card);border-radius:16px;padding:18px;box-shadow:0 8px 30px rgba(8,15,30,0.15);backdrop-filter:blur(6px);color:var(--text)}
+    header{display:flex;align-items:center;justify-content:space-between}
+    h1{font-size:20px;margin:0}
+    .controls{display:flex;gap:8px;margin-top:12px}
+    input,select{flex:1;padding:10px;border-radius:10px;border:1px solid rgba(0,0,0,0.06);outline:none}
+    button{padding:10px 12px;border-radius:10px;border:0;background:var(--accent);color:white;cursor:pointer}
+    .row{display:flex;gap:8px;margin-top:12px;align-items:center}
+    #spinner{display:none;margin-top:12px;font-style:italic;color:var(--text)}
+    .result{margin-top:14px;padding:14px;border-radius:12px;background:linear-gradient(180deg,rgba(255,255,255,0.6),rgba(255,255,255,0.45));box-shadow:inset 0 1px 0 rgba(255,255,255,0.6)}
+    .topline{display:flex;align-items:center;justify-content:space-between}
+    .bigtemp{font-size:40px;font-weight:600}
+    .small{font-size:13px;color:rgba(0,0,0,0.6)}
+    .forecast{display:flex;gap:8px;overflow:auto;margin-top:10px}
+    .fcard{min-width:72px;padding:8px;border-radius:10px;background:rgba(0,0,0,0.04);text-align:center}
+    .footer{display:flex;justify-content:space-between;margin-top:12px;align-items:center}
+    .toggle{display:inline-flex;align-items:center;gap:6px}
+    .btn-zip{background:#111827}
+    /* icons styling */
+    .icon{font-size:28px}
+    @media (max-width:420px){.app{width:100%}}
+  </style>
+</head>
+<body>
+  <div class="app" role="application" aria-label="Advanced Weather App">
+    <header>
+      <h1>Weather • Forecast</h1>
+      <div>
+        <label class="toggle"><input type="checkbox" id="autoRefresh" /> Auto-refresh</label>
+      </div>
+    </header>
+
+    <div class="controls">
+      <select id="citySelect">
+        <option value="">Choose city (or type)</option>
+        <option>Delhi</option>
+        <option>Mumbai</option>
+        <option>Kolkata</option>
+        <option>Bengaluru</option>
+        <option>Chennai</option>
+        <option>Hyderabad</option>
+        <option>London</option>
+        <option>New York</option>
+        <option>Sydney</option>
+      </select>
+      <input id="cityInput" placeholder="or enter city name" aria-label="city" />
+      <button id="searchBtn">Search</button>
+    </div>
+
+    <div class="row">
+      <button id="locBtn">📍 Use my location</button>
+      <button id="themeBtn">🌙</button>
+      <button id="downloadZip" class="btn-zip">⬇️ Download ZIP</button>
+    </div>
+
+    <div id="spinner">Fetching data…</div>
+
+    <div id="weatherBox" class="result" hidden>
+      <div class="topline">
+        <div>
+          <div id="place" class="small"></div>
+          <div id="desc" class="small"></div>
+        </div>
+        <div class="bigtemp"><span id="temp"></span>°C</div>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-top:8px">
+        <div class="small">Wind: <span id="wind"></span> km/h</div>
+        <div class="small">Humidity: <span id="hum"></span>%</div>
+        <div class="small">Visibility: <span id="vis"></span> m</div>
+      </div>
+
+      <div class="forecast" id="forecast"></div>
+    </div>
+
+    <div id="msg" style="margin-top:12px;color:#b91c1c"></div>
+
+    <div class="footer">
+      <small class="small">Data from Open-Meteo (free, no key)</small>
+      <div>
+        <label class="toggle small">Dark <input type="checkbox" id="darkToggle" /></label>
+      </div>
+    </div>
+  </div>
+
+  <!-- JSZip CDN for client-side ZIP creation -->
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script>
+    // --- Config & helpers ---
+    const geocodeBase = 'https://geocoding-api.open-meteo.com/v1/search?name=';
+    const weatherBase = 'https://api.open-meteo.com/v1/forecast';
+
+    const ui = {
+      citySelect: document.getElementById('citySelect'),
+      cityInput: document.getElementById('cityInput'),
+      searchBtn: document.getElementById('searchBtn'),
+      locBtn: document.getElementById('locBtn'),
+      spinner: document.getElementById('spinner'),
+      weatherBox: document.getElementById('weatherBox'),
+      temp: document.getElementById('temp'),
+      place: document.getElementById('place'),
+      desc: document.getElementById('desc'),
+      wind: document.getElementById('wind'),
+      hum: document.getElementById('hum'),
+      vis: document.getElementById('vis'),
+      forecast: document.getElementById('forecast'),
+      msg: document.getElementById('msg'),
+      themeBtn: document.getElementById('themeBtn'),
+      darkToggle: document.getElementById('darkToggle'),
+      autoRefresh: document.getElementById('autoRefresh'),
+      downloadZip: document.getElementById('downloadZip')
+    };
+
+    // Map Open-Meteo weather codes to emoji icons and text
+    const weatherIcons = {
+      0: ['☀️','Clear'],
+      1: ['🌤️','Mainly clear'],
+      2: ['⛅','Partly cloudy'],
+      3: ['☁️','Overcast'],
+      45: ['🌫️','Fog'],
+      48: ['🌫️','Depositing rime fog'],
+      51: ['🌦️','Drizzle light'],
+      53: ['🌦️','Drizzle moderate'],
+      55: ['🌧️','Drizzle dense'],
+      61: ['🌧️','Rain slight'],
+      63: ['🌧️','Rain moderate'],
+      65: ['🌧️','Rain heavy'],
+      71: ['🌨️','Snow slight'],
+      73: ['🌨️','Snow moderate'],
+      75: ['❄️','Snow heavy'],
+      80: ['🌧️','Rain showers slight'],
+      81: ['🌧️','Rain showers moderate'],
+      82: ['⛈️','Rain showers violent'],
+      95: ['⛈️','Thunderstorm'],
+      96: ['⛈️','Thunderstorm with hail']
+    };
+
+    let autoTimer = null;
+
+    function showSpinner(){ui.spinner.style.display='block';ui.msg.textContent='';}
+    function hideSpinner(){ui.spinner.style.display='none';}
+    function showMsg(t){ui.msg.textContent=t}
+
+    async function lookupCity(name){
+      const res = await fetch(geocodeBase + encodeURIComponent(name));
+      return res.ok ? res.json() : null;
+    }
+
+    async function fetchWeather(lat, lon){
+      showSpinner();
+      ui.weatherBox.hidden = true;
+      try{
+        const url = `${weatherBase}?latitude=${lat}&longitude=${lon}&current_weather=true&daily=temperature_2m_max,temperature_2m_min,weathercode&timezone=auto`;
+        const r = await fetch(url);
+        const data = await r.json();
+        hideSpinner();
+        renderWeather(data);
+      }catch(e){hideSpinner(); showMsg('Network error');}
+    }
+
+    function renderWeather(data){
+      if(!data || !data.current_weather){ showMsg('No weather data found.'); return; }
+      const c = data.current_weather;
+      const code = c.weathercode;
+      const [ico, text] = weatherIcons[code] || ['❓','Unknown'];
+
+      ui.temp.textContent = Math.round(c.temperature);
+      ui.place.textContent = (data?.timezone || '') + ' ';
+      ui.desc.innerHTML = `<span class="icon">${ico}</span> ${text}`;
+      ui.wind.textContent = c.windspeed;
+      ui.hum.textContent = data?.hourly?.relativehumidity_2m?.[0] ?? '—';
+      ui.vis.textContent = '—';
+
+      // forecast
+      ui.forecast.innerHTML = '';
+      const dates = data.daily.time || [];
+      for(let i=0;i<dates.length && i<5;i++){
+        const max = data.daily.temperature_2m_max[i];
+        const min = data.daily.temperature_2m_min[i];
+        const wcode = data.daily.weathercode[i];
+        const [ficon, ftext] = weatherIcons[wcode] || ['❓',''];
+        const card = document.createElement('div'); card.className='fcard';
+        card.innerHTML = `<div style="font-size:12px">${new Date(dates[i]).toLocaleDateString(undefined,{weekday:'short'})}</div><div style="font-size:20px">${ficon}</div><div style="font-size:13px">${Math.round(max)}°/${Math.round(min)}°</div>`;
+        ui.forecast.appendChild(card);
+      }
+
+      ui.weatherBox.hidden = false;
+      showMsg('');
+    }
+
+    // handle search
+    ui.searchBtn.addEventListener('click', async ()=>{
+      const manual = ui.cityInput.value.trim();
+      const sel = ui.citySelect.value;
+      const q = manual || sel;
+      if(!q){ showMsg('Enter or select a city.'); return; }
+      showMsg('');
+      const geo = await lookupCity(q);
+      if(!geo || !geo.results || geo.results.length===0){ showMsg('City not found.'); return; }
+      const {latitude, longitude, name, country} = geo.results[0];
+      await fetchWeather(latitude, longitude);
+      if(ui.autoRefresh.checked){ startAuto(lat=latitude, lon=longitude); }
+    });
+
+    ui.locBtn.addEventListener('click', ()=>{
+      if(!navigator.geolocation){ showMsg('Geolocation not supported'); return; }
+      showMsg('Getting current location...');
+      navigator.geolocation.getCurrentPosition(async (pos)=>{
+        const lat = pos.coords.latitude; const lon = pos.coords.longitude;
+        await fetchWeather(lat, lon);
+        if(ui.autoRefresh.checked) startAuto(lat, lon);
+      }, ()=>showMsg('Location permission denied'));
+    });
+
+    // theme toggles
+    ui.themeBtn.addEventListener('click', ()=>{document.body.classList.toggle('dark');});
+    ui.darkToggle.addEventListener('change', ()=>{document.body.classList.toggle('dark', ui.darkToggle.checked)});
+
+    // auto-refresh
+    function startAuto(lat, lon){
+      if(autoTimer) clearInterval(autoTimer);
+      autoTimer = setInterval(()=>fetchWeather(lat, lon), 1000*60*10); // every 10 minutes
+    }
+
+    // Download project as ZIP (client-side using JSZip)
+    ui.downloadZip.addEventListener('click', async ()=>{
+      const zip = new JSZip();
+      const index = `<!doctype html>
+${document.documentElement.outerHTML}`;
+      const css = ``; const js = ``;
+      zip.file('index.html', index);
+      // Optionally add separate style/script files (we embed everything in index)
+      const content = await zip.generateAsync({type:'blob'});
+      const url = URL.createObjectURL(content);
+      const a = document.createElement('a'); a.href=url; a.download='advanced-weather-app.zip'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    });
+
+    // preload sample city
+    (async function(){
+      // choose Delhi by default
+      ui.citySelect.value = 'Delhi';
+    })();
+  </script>
+</body>
+</html>
